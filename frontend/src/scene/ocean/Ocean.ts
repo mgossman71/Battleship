@@ -8,6 +8,10 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 
 export interface Wave { dir: number; steep: number; len: number }
 
+/** A ship on the surface: drives waterline foam, the bow wave and the wake. */
+export interface WakeSource { x: number; z: number; heading: number; speed: number; length: number; beam: number; active: boolean }
+export const MAX_WAKES = 6;
+
 export interface SeaState {
   waves: Wave[];
   sunElevation: number; // degrees
@@ -56,6 +60,7 @@ export class Ocean {
   private mat: THREE.ShaderMaterial;
   private pmrem: THREE.PMREMGenerator | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
+  private wakes = new Set<WakeSource>();
 
   constructor(private scene: THREE.Scene, renderer: THREE.WebGLRenderer, state: SeaState, quality: 'high' | 'medium' | 'low') {
     this.state = state;
@@ -75,6 +80,9 @@ export class Ocean {
         uFogDensity: { value: state.fog },
         uFoamBoost: { value: 0 },
         uSlick: { value: new THREE.Vector4(0, 0, 0, 0) },
+        uShips: { value: Array.from({ length: MAX_WAKES }, () => new THREE.Vector4()) },
+        uShipDim: { value: Array.from({ length: MAX_WAKES }, () => new THREE.Vector2()) },
+        uShipCount: { value: 0 },
       },
       vertexShader: OCEAN_VERT,
       fragmentShader: OCEAN_FRAG,
@@ -126,15 +134,25 @@ export class Ocean {
       envScene.add(skyCopy);
       this.envRT = this.pmrem.fromScene(envScene, 0.02);
       scene.environment = this.envRT.texture;
-      scene.environmentIntensity = 0.35;
+      scene.environmentIntensity = 0.6;
     } catch {
       /* IBL is optional */
     }
   }
 
   /** Follow the camera so the sea never ends; snap to the grid spacing to avoid swimming. */
+  addWake(w: WakeSource) { this.wakes.add(w); return () => this.wakes.delete(w); }
+
   update(time: number, camera: THREE.Camera) {
     this.mat.uniforms.uTime.value = time;
+    let n = 0;
+    for (const w of this.wakes) {
+      if (!w.active || n >= MAX_WAKES) continue;
+      this.mat.uniforms.uShips.value[n].set(w.x, w.z, w.heading, w.speed);
+      this.mat.uniforms.uShipDim.value[n].set(w.length, w.beam);
+      n++;
+    }
+    this.mat.uniforms.uShipCount.value = n;
     const step = 1400 / 128;
     this.mesh.position.set(Math.round(camera.position.x / step) * step, 0, Math.round(camera.position.z / step) * step);
   }
@@ -229,6 +247,9 @@ const OCEAN_FRAG = /* glsl */ `
   uniform float uFogDensity;
   uniform float uFoamBoost;
   uniform vec4 uSlick;
+  uniform vec4 uShips[${MAX_WAKES}];
+  uniform vec2 uShipDim[${MAX_WAKES}];
+  uniform int uShipCount;
   varying vec3 vWorld;
   varying vec3 vNormal;
   varying float vCrest;
@@ -275,6 +296,38 @@ const OCEAN_FRAG = /* glsl */ `
     float foamN = noise(vWorld.xz * 0.9 + uTime * 0.2) * noise(vWorld.xz * 2.7 - uTime * 0.13);
     float foam = smoothstep(1.25 - uFoamBoost * 0.6, 2.1, vCrest + foamN * 0.9) * (0.5 + foamN);
     col = mix(col, vec3(0.86, 0.85, 0.8), clamp(foam, 0.0, 0.85));
+
+    // Ships: foam along the waterline, Kelvin bow-wave arms and a turbulent wake astern.
+    float wake = 0.0;
+    for (int i = 0; i < ${MAX_WAKES}; i++) {
+      if (i >= uShipCount) break;
+      vec4 s = uShips[i];
+      vec2 dim = uShipDim[i];
+      vec2 d = vWorld.xz - s.xy;
+      float c = cos(s.z), sn = sin(s.z);
+      float along = d.x * c - d.y * sn;   // + toward the bow
+      float side = d.x * sn + d.y * c;    // + to port
+      float halfL = dim.x * 0.5;
+      float spd = clamp(s.w / 6.0, 0.0, 1.0);
+      float n = noise(vWorld.xz * 1.4 + uTime * 0.6);
+      float hw = dim.y * 0.5 * (1.0 - smoothstep(halfL * 0.45, halfL, abs(along)) * 0.92);
+      float hullD = abs(side) - hw;
+      if (abs(along) < halfL + 0.6 && hullD > -0.3) {
+        float bow = smoothstep(halfL * 0.3, halfL, along);
+        wake = max(wake, (1.0 - smoothstep(0.0, 0.5 + spd * 1.2 + bow * spd, hullD)) * (0.3 + 0.45 * spd + 0.3 * bow * spd) * (0.6 + 0.6 * n));
+      }
+      float behind = halfL - along;
+      if (spd > 0.0 && behind > 0.0) {
+        float arm = abs(abs(side) - behind * 0.36);
+        float armF = (1.0 - smoothstep(0.0, 0.35 + behind * 0.035, arm)) * exp(-behind * 0.022) * spd;
+        float aft = behind - dim.x;
+        float spread = max(aft, 0.0);
+        float tw = (1.0 - smoothstep(dim.y * 0.5 + spread * 0.05, dim.y * 1.1 + spread * 0.09, abs(side))) * step(-dim.x * 0.15, aft) * exp(-spread * 0.018) * spd;
+        wake = max(wake, armF * (0.45 + 0.55 * n));
+        wake = max(wake, tw * (0.5 + 0.5 * n));
+      }
+    }
+    col = mix(col, vec3(0.86, 0.87, 0.84), clamp(wake, 0.0, 0.88));
 
     // Oil slick: dark with a thin-film rainbow sheen.
     if (uSlick.w > 0.0) {

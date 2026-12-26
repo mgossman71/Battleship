@@ -39,6 +39,8 @@ export class CinematicEngine {
   private shakeAmt = 0;
   private baseFog = 0;
   private ambientShip: ShipModel | null = null;
+  private ambientWake: { x: number; z: number; heading: number; speed: number; length: number; beam: number; active: boolean } | null = null;
+  private ambientUnreg: (() => void) | null = null;
   private mode: 'idle' | 'clip' | 'ambient' = 'idle';
   onFrame: ((t: number) => void) | null = null;
   /** Seconds from the start of the current clip until its impact (for timing captions). */
@@ -144,6 +146,8 @@ export class CinematicEngine {
     ship.root.rotation.y = 0.35;
     this.scene.add(ship.root);
     this.ambientShip = ship;
+    this.ambientWake = { x: 0, z: 0, heading: 0.35, speed: 2.2, length: ship.spec.length, beam: ship.spec.beam, active: true };
+    this.ambientUnreg = this.ocean.addWake(this.ambientWake);
     for (const f of ship.funnelTops) {
       const p = f.clone();
       this.fx.emitter('smoke', () => ship.body.localToWorld(p.clone()), 5, 0.9);
@@ -153,6 +157,8 @@ export class CinematicEngine {
   }
 
   private disposeAmbient() {
+    this.ambientUnreg?.();
+    this.ambientUnreg = null;
     if (this.ambientShip) {
       this.scene.remove(this.ambientShip.root);
       this.ambientShip.dispose();
@@ -192,6 +198,7 @@ export class CinematicEngine {
       s.root.position.x = Math.cos(0.35) * speed * t;
       s.root.position.z = -Math.sin(0.35) * speed * t;
       floatShip(s, this.ocean, t);
+      if (this.ambientWake) { this.ambientWake.x = s.root.position.x; this.ambientWake.z = s.root.position.z; }
       const target = s.root.position.clone().add(new THREE.Vector3(4, 4, 0));
       const a = t * 0.035;
       this.camera.position.set(target.x + Math.cos(a) * 46 - 10, 7 + Math.sin(t * 0.2) * 0.6, target.z + Math.sin(a) * 46 + 18);

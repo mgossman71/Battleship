@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { Clip } from './clips';
-import type { Ocean } from '../scene/ocean/Ocean';
+import type { Ocean, WakeSource } from '../scene/ocean/Ocean';
 import type { FX } from '../scene/fx/effects';
 import { buildShip, buildPlane, type ShipModel } from '../scene/ships/buildShip';
 import { floatShip } from './engine';
@@ -64,6 +64,9 @@ class LiveShip {
   speed = 0;
   private fires: { stop: () => void; local: THREE.Vector3 }[] = [];
   private smoke: { alive: boolean }[] = [];
+  private wake: WakeSource;
+  private unregister: () => void;
+  private sprayAcc = 0;
   constructor(private ctx: ShotContext, type: ShipType, pos: THREE.Vector3, heading: number, damage: number[] = [], funnelSmoke = true) {
     this.model = buildShip(type);
     this.model.root.position.copy(pos);
@@ -71,6 +74,8 @@ class LiveShip {
     ctx.scene.add(this.model.root);
     this.model.setDamage(damage);
     for (const s of damage) this.ignite(s, 0.9);
+    this.wake = { x: pos.x, z: pos.z, heading, speed: 0, length: this.model.spec.length, beam: this.model.spec.beam, active: true };
+    this.unregister = ctx.ocean.addWake(this.wake);
     if (funnelSmoke) for (const f of this.model.funnelTops) {
       const p = f.clone();
       this.smoke.push(ctx.fx.emitter('smoke', () => this.world(p), 4.5, 0.8));
@@ -115,8 +120,27 @@ class LiveShip {
       if (w.y < this.ctx.ocean.heightAt(w.x, w.z, t) - 0.3) f.stop();
     }
     if (this.sink > this.model.spec.height * 0.6) for (const s of this.smoke) s.alive = false;
+    const r = this.model.root;
+    Object.assign(this.wake, { x: r.position.x, z: r.position.z, heading: r.rotation.y, speed: this.speed, active: this.sink < this.model.spec.height * 1.6 });
+    // Bow spray when under way.
+    if (this.speed > 0 && this.sink === 0) {
+      this.sprayAcc += dt * this.speed * 9 * this.ctx.fx.k;
+      const fwd = this.forward(), port = this.port();
+      const bow = this.center().addScaledVector(fwd, this.model.spec.length * 0.47);
+      bow.y = this.ctx.ocean.heightAt(bow.x, bow.z, t) + 0.1;
+      while (this.sprayAcc >= 1) {
+        this.sprayAcc -= 1;
+        const side = Math.random() < 0.5 ? 1 : -1;
+        this.ctx.fx.water.emit('water', {
+          pos: bow.clone().addScaledVector(port, side * 0.25),
+          vel: fwd.clone().multiplyScalar(this.speed * 0.6).addScaledVector(port, side * rnd(1, 2.5)).add(V(0, rnd(1.5, 3), 0)),
+          life: rnd(0.6, 1.1), size: [0.25, 0.9], c0: [0.95, 0.96, 0.97, 0.7], c1: [0.85, 0.87, 0.9, 0], gravity: 9.8, drag: 0.4,
+        });
+      }
+    }
   }
   dispose() {
+    this.unregister();
     for (const f of this.fires) f.stop();
     for (const s of this.smoke) s.alive = false;
     this.ctx.scene.remove(this.model.root);
@@ -129,9 +153,9 @@ function anonymousHull(ctx: ShotContext, pos = V(0, 0, 0), heading = 0) {
   const s = new LiveShip(ctx, 'battleship', pos, heading, [], false);
   s.model.body.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
+    if (!(m as any).material) return;
     const mat = Array.isArray(m.material) ? m.material[0] : m.material;
-    if (mat !== s.model.mats.hull && mat !== s.model.mats.deck) m.visible = false;
+    if (mat !== s.model.mats.hull) m.visible = false; // fittings, rigging and hull numbers hidden
   });
   return s;
 }

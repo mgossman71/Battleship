@@ -261,7 +261,7 @@ function Chart({ board, quality }: { board: BoardProps; quality: 'high' | 'mediu
       const key = `${p.type}${p.x}${p.y}${p.dir}`;
       keep.add(key);
       if (models.current.has(key)) continue;
-      const m = buildShip(p.type);
+      const m = buildShip(p.type, { detail: 'mini' });
       const s = cellSize / CELL_LEN;
       m.root.scale.setScalar(s * 0.96);
       const { center, rotY } = placementTransform(p);
@@ -350,7 +350,7 @@ function Ghost({ p, valid }: { p: Placement; valid: boolean }) {
   const len = SHIP_LENGTH[p.type];
   const cells = shipCells(p).filter((c) => c.x >= 0 && c.y >= 0 && c.x < GRID && c.y < GRID);
   const model = useMemo(() => {
-    const m = buildShip(p.type);
+    const m = buildShip(p.type, { detail: 'mini' });
     const s = cellSize / CELL_LEN;
     m.root.scale.setScalar(s * 0.96);
     m.root.traverse((o) => {

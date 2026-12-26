@@ -5,13 +5,15 @@ A self-hosted, internet-multiplayer naval battle game with a 1943 Pacific theme.
 - a hull struck, catching fire and pouring smoke
 - a ship breaking in two and slipping under, leaving an oil slick and floating wreckage
 
-![A battleship's magazine detonates at sunset](docs/screenshots/cine-magazine.jpg)
+![A battleship burning after a direct hit, at sunset](docs/screenshots/cine-battleship.jpg)
 
 | The 3D plotting room | The wardroom (lobby) |
 | --- | --- |
 | ![Teak chart table under green lamps: your fleet as miniatures on a paper chart, the enemy on a radar scope](docs/screenshots/war-room.jpg) | ![Lobby over a live 3D ocean at dusk](docs/screenshots/lobby.jpg) |
+| **Dazzle camouflage** | **Bow waves and wakes** |
+| ![A battleship in Measure 32 dazzle camouflage](docs/screenshots/cine-dazzle.jpg) | ![Surviving ships steaming line-ahead, leaving foam wakes](docs/screenshots/cine-wakes.jpg) |
 | **Sinking** | **"We're hit!" (the defender's view)** |
-| ![A battleship going down amid steam and smoke](docs/screenshots/cine-sinking.jpg) | ![Your own carrier struck amidships](docs/screenshots/cine-defender-hit.jpg) |
+| ![Secondary explosions rip through a sinking battleship](docs/screenshots/cine-sinking.jpg) | ![Your own carrier struck amidships](docs/screenshots/cine-defender-hit.jpg) |
 | **Salvo montage** | **Guest invite: no account needed** |
 | ![Several shells land at once: splashes and a hit](docs/screenshots/cine-salvo.jpg) | ![Join screen for a guest invite link](docs/screenshots/guest-join.jpg) |
 | **A submarine on the surface, moments before the end** | **After the battle: result, fleet status and battle log** |
@@ -20,6 +22,15 @@ A self-hosted, internet-multiplayer naval battle game with a 1943 Pacific theme.
 ## Features
 
 - **Battle cinematics, rendered live in three.js.** There are no video files. Each clip has an animated Gerstner-wave ocean with a golden-hour sky, procedurally built WWII-style warships, and GPU particle fire, smoke and spray, finished with bloom, vignette and film grain.
+- **Ships built in code, in period detail:**
+  - lofted hulls with a flared bow, raked stem, sheer and knuckle;
+  - WWII camouflage (Measure 21, 22 and 32 dazzle), steel plating seams, rust streaks, red anti-fouling bottoms and hull numbers;
+  - turrets with rangefinders, enclosed 5-inch mounts, 40 mm and 20 mm guns in tubs;
+  - tripod masts with lattice radar, directors and searchlights;
+  - boats in davits, railings, portholes and rigging;
+  - the carrier's hangar galleries and parked air group.
+
+  Ships throw bow spray and leave foam wakes. Each ship draws in about 20 calls.
   - **Miss:** a distant muzzle flash, a shell-cam ride down the arc, then a towering splash column with ripple rings.
   - **Hit:** the shell strikes a hull section, followed by sparks, a fireball and a fire that keeps burning on the ship. The shooter sees an **unidentified hull in the haze**, so a hit never gives away which ship it was. That's revealed only when it sinks.
   - **Sink:** the ship is revealed. A magazine explosion, ammunition cooking off and the ship listing are followed by the hull snapping in two (a submarine slides under stern-first), then steam, bubbles, an oil slick and wreckage.
