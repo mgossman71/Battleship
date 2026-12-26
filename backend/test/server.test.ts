@@ -97,6 +97,17 @@ describe('server end-to-end', () => {
     expect((await req('GET', '/api/admin/users', undefined, bob)).status).toBe(403);
   });
 
+  it('logout clears the session cookie, even when an empty JSON body is sent', async () => {
+    const l = await req('POST', '/api/auth/login', { username: 'bob', password: 'password1' });
+    const res = await fetch(BASE + '/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json', cookie: l.cookie! } });
+    expect(res.status).toBe(200);
+    const sc = res.headers.get('set-cookie') ?? '';
+    expect(sc).toMatch(/irontide_session=;/);
+    expect(sc).toMatch(/Expires=Thu, 01 Jan 1970/);
+    const bad = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json' });
+    expect(bad.status).toBe(400);
+  });
+
   it('challenge → placement → full battle, without leaking fleets', async () => {
     const a = await connect(admin);
     const b = await connect(bob);

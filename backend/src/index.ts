@@ -17,6 +17,19 @@ async function main() {
   migrate();
 
   const app = Fastify({ logger: { level: config.logLevel }, trustProxy: config.trustProxy });
+  // Treat an empty JSON body as {} instead of rejecting the request (older clients sent
+  // "Content-Type: application/json" with no body on logout).
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const text = typeof body === 'string' ? body : body.toString('utf8');
+    if (!text.trim()) return done(null, {});
+    try {
+      done(null, JSON.parse(text));
+    } catch {
+      const err = new Error('Invalid JSON body') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      done(err, undefined);
+    }
+  });
   await app.register(authPlugin);
   app.addHook('preHandler', app.authenticate);
 

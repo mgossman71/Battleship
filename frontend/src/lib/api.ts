@@ -1,10 +1,12 @@
 import type { Mode, PublicUser, Placement, EntryView, AiLevel } from './types';
 
 async function request<T>(url: string, opts: RequestInit = {}): Promise<T> {
+  // Only label the body as JSON when there is one: an empty body with a JSON content type is
+  // rejected by the server (this once made logout silently fail).
   const res = await fetch(url, {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     ...opts,
+    headers: { ...(opts.body != null ? { 'Content-Type': 'application/json' } : {}), ...(opts.headers || {}) },
   });
   const text = await res.text();
   let data: any = null;
