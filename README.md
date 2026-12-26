@@ -1,0 +1,149 @@
+# Iron Tide: Pacific Naval Command
+
+A self-hosted, internet-multiplayer naval battle game with a 1943 Pacific theme. You hunt the enemy fleet from a 3D plotting room, and every shot plays as a short newsreel-style cinematic rendered live in the browser:
+- a shell arcing in and hitting open ocean
+- a hull struck, catching fire and pouring smoke
+- a ship breaking in two and slipping under, leaving an oil slick and floating wreckage
+
+![A battleship's magazine detonates at sunset](docs/screenshots/cine-magazine.jpg)
+
+| The 3D plotting room | The wardroom (lobby) |
+| --- | --- |
+| ![Teak chart table under green lamps: your fleet as miniatures on a paper chart, the enemy on a radar scope](docs/screenshots/war-room.jpg) | ![Lobby over a live 3D ocean at dusk](docs/screenshots/lobby.jpg) |
+| **Sinking** | **"We're hit!" (the defender's view)** |
+| ![A battleship going down amid steam and smoke](docs/screenshots/cine-sinking.jpg) | ![Your own carrier struck amidships](docs/screenshots/cine-defender-hit.jpg) |
+| **Salvo montage** | **Guest invite: no account needed** |
+| ![Several shells land at once: splashes and a hit](docs/screenshots/cine-salvo.jpg) | ![Join screen for a guest invite link](docs/screenshots/guest-join.jpg) |
+| **A submarine on the surface, moments before the end** | **After the battle: result, fleet status and battle log** |
+| ![A fleet submarine backlit by the setting sun](docs/screenshots/cine-submarine.jpg) | ![Result card with shots, hits, accuracy, rematch and replay](docs/screenshots/result.jpg) |
+
+## Features
+
+- **Battle cinematics, rendered live in three.js.** There are no video files. Each clip has an animated Gerstner-wave ocean with a golden-hour sky, procedurally built WWII-style warships, and GPU particle fire, smoke and spray, finished with bloom, vignette and film grain.
+  - **Miss:** a distant muzzle flash, a shell-cam ride down the arc, then a towering splash column with ripple rings.
+  - **Hit:** the shell strikes a hull section, followed by sparks, a fireball and a fire that keeps burning on the ship. The shooter sees an **unidentified hull in the haze**, so a hit never gives away which ship it was. That's revealed only when it sinks.
+  - **Sink:** the ship is revealed. A magazine explosion, ammunition cooking off and the ship listing are followed by the hull snapping in two (a submarine slides under stern-first), then steam, bubbles, an oil slick and wreckage.
+  - **The defender's view:** when you are hit, you watch *your own ship* take it, with damage from earlier hits still burning.
+  - **Other clips:** salvo and bombardment montages, a recon-plane flyover, sonar pings, a victory line-ahead with an air flyover, and a defeat sinking.
+  - **Settings:** clips can be set to **Full / Short / Off**; click to skip one, or press Esc to skip all. Camera rigs and weather vary from clip to clip. To preview every clip without playing a battle, open `/lab`.
+- **3D plotting room.**
+  - Your waters are a paper nautical chart with painted fleet miniatures. Hit pins carry small burning fires and scorch marks.
+  - The enemy's waters are a green phosphor radar repeater, drawn in a shader with a sweeping beam and afterglow.
+  - Green-shaded lamps light the room, and a 24-hour wall clock shows real time. A red battle-stations lamp pulses on your turn.
+  - **Flat charts** is a 2D view, used by default on phones and switchable anywhere from Settings.
+- **Game modes.**
+  - **Classic:** one shot per turn.
+  - **Salvo:** one shot per ship you still have afloat.
+  - **Power-ups:**
+    - sinking a ship earns a recon plane, which counts ship squares in a 3×3 area;
+    - three hits in a row earn a sonar ping, which reveals whether a row or column holds a ship;
+    - your first sinking unlocks one plus-shaped bombardment.
+- **Shot clock (optional, 30 s or 60 s).** When time runs out, a shot is fired at random for you; three timeouts forfeit the battle. The clock includes a grace period so the opponent's cinematic doesn't eat your time.
+- **Computer admirals.**
+  - **Ensign:** random shots.
+  - **Lieutenant:** hunts methodically and finishes off wounded ships.
+  - **Admiral:** maps the probability of every square, using checkerboard parity and its own recon and sonar results.
+
+  All three play every mode.
+- **Multiplayer.**
+  - The lobby shows who's online; challenge them with your choice of mode, clock and rated/unrated.
+  - **Guest invite links:** your friend picks a callsign and plays with no account (guest battles are unrated).
+  - Also: rematch, resign, in-battle chat with quick taunts, and a lobby chat channel ("Wardroom radio").
+- **Server-authoritative.** Fleets never leave the server until the battle ends, and every shot is resolved on the server. A test checks every socket payload for leaks.
+- **Survives reconnects and restarts.** Battles are saved after every move. After a Wi-Fi drop or a container restart, clients reconnect and resync on their own, and shot clocks and computer turns pick up where they left off.
+- **Stats and history.**
+  - Elo ratings in two pools: *Classic* and *Tactical* (Salvo and Power-ups).
+  - Leaderboard, and a service record: accuracy, ships sunk and lost, best hit streak, average shots to win, rating chart.
+  - Nine commendations.
+  - A logbook, and a **replay** for every finished battle: both fleets revealed, a step-through scrubber, a shot-order heat map, and a "Watch" button that replays any shot as a cinematic.
+- **Accounts managed in the app**, using the same model as ChessGame:
+  - a first-run setup screen creates the admin;
+  - **Admin → Users** adds, promotes, resets, deactivates and deletes users;
+  - invite codes for enlisting when open registration is off.
+- **All sound is synthesized** with WebAudio: gunfire, shell whistle, splash, explosions, fire crackle, hull groan, bubbles, klaxon, sonar, aircraft and a bugle call. There are no audio files.
+- **Original assets.** Ships, textures (chart, flight deck, teak, steel) and sounds are all generated in code. There are no third-party models, images or audio to license. Fonts load from Google Fonts.
+
+## Quick start (Docker)
+
+```bash
+cp .env.example .env        # optional: every setting has a sensible default
+docker compose up --build -d
+```
+
+Open **http://localhost:8080** (or `http://<server-ip>:8080`). The first visit shows the setup screen, where you create the admin account.
+
+- `JWT_SECRET` can be left empty. The server then generates a strong secret on first boot and keeps it in the data volume, so sessions survive restarts.
+- Data (SQLite plus that secret) lives in the named volume `irontide-data`.
+
+### Behind your reverse proxy
+
+The frontend container serves everything on **one port** (`HTTP_PORT`, default 8080). nginx inside it serves the app and forwards `/api` and `/socket.io` to the backend. Point your proxy at that port and:
+
+1. **Pass WebSocket upgrades through** for `/socket.io/`. Most proxies do this automatically; for nginx, see the snippet below.
+2. Set these in `.env` and restart with `docker compose up -d`:
+   ```ini
+   TRUST_PROXY=true
+   COOKIE_SECURE=true                        # only when the site is served over HTTPS
+   PUBLIC_BASE_URL=https://battle.example.com
+   ```
+
+nginx example:
+```nginx
+location / {
+    proxy_pass http://<docker-host>:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 3600s;
+}
+```
+Caddy: `battle.example.com { reverse_proxy <docker-host>:8080 }` (WebSockets work out of the box).
+
+### Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `JWT_SECRET` | auto-generated | Signs session cookies |
+| `HTTP_PORT` | `8080` | Published port |
+| `ALLOW_OPEN_REGISTRATION` | `false` | When false, enlisting needs an invite code (guest links always work) |
+| `TRUST_PROXY` | `false` | Honour `X-Forwarded-*` headers from your proxy |
+| `COOKIE_SECURE` | `false` | Send the session cookie over HTTPS only |
+| `PUBLIC_BASE_URL` | empty | Public origin, used for CORS |
+| `DB_PATH` | `/app/data/irontide.sqlite` | SQLite file inside the volume |
+| `LOG_LEVEL` | `info` | Backend log level |
+
+Battles that are never deployed within a day, or untouched for a week, are closed as abandoned. They have no winner and don't affect stats.
+
+## How to play
+
+1. **Deploy.** Click a ship in the roster, then click the chart to place it. Press `R`, Space or right-click to rotate. Click a placed ship to pick it up, or use **Random**.
+2. **Fire.** Click a square on the enemy radar to aim, then click it again (or press Enter, or use **Fire**) to shoot. In Salvo mode, pick all your targets first.
+3. **Power-ups.** Choose an ability from the bar, then aim it the same way. Sonar has a Row/Column toggle.
+4. Sink all five ships (Carrier 5, Battleship 4, Cruiser 3, Submarine 3, Destroyer 2) to win.
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Frontend | React 18, Vite, TypeScript, Tailwind, three.js (+ `@react-three/fiber` for the war room), `postprocessing`, Zustand, socket.io-client |
+| Backend | Node 22, Fastify, Socket.IO, better-sqlite3, zod, JWT cookie, bcrypt |
+| Deploy | Docker Compose: nginx (SPA + reverse proxy, one port) and the Node API with a SQLite volume |
+
+```
+backend/src/game/      rules, match state machine, AI admirals, Elo, achievements (pure, unit-tested)
+backend/src/services/  match lifecycle, persistence, shot clocks, stats
+backend/src/realtime/  sockets: presence, challenges, battle events, chat
+frontend/src/scene/    ocean shader, procedural ships, GPU particles + effects, 3D war room
+frontend/src/cinematics/  clip selection (incl. the hidden-information rules), engine, scripted shots, overlay
+```
+
+## Development
+
+```bash
+cd backend && npm install && npm run dev       # API on :8787
+cd frontend && npm install && npm run dev      # app on :5173 (proxies /api and /socket.io)
+cd backend && npm test                         # rules, AI strength, hidden-information and full end-to-end socket tests
+```
