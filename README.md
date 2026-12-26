@@ -102,6 +102,10 @@ location / {
 ```
 Caddy: `battle.example.com { reverse_proxy <docker-host>:8080 }` (WebSockets work out of the box).
 
+Nginx Proxy Manager: turn on **Websockets Support** for the proxy host. Cloudflare: WebSockets are on by default (Network settings).
+
+**Troubleshooting:** live updates still work if your proxy blocks WebSocket upgrades: the client starts on HTTP long-polling and upgrades to WebSocket only when it can. Enabling WebSockets is still worth doing, since it gives lower latency and less traffic. To check, open the browser dev tools Network tab and filter on `socket.io`. A `101 Switching Protocols` request means WebSockets are working; a stream of repeated `polling` requests means the proxy is blocking the upgrade.
+
 ### Configuration
 
 | Variable | Default | Purpose |

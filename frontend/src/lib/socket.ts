@@ -16,7 +16,10 @@ export function connectSocket(): Socket {
   socket = io({
     path: '/socket.io',
     withCredentials: true,
-    transports: ['websocket', 'polling'],
+    // Start on HTTP long-polling and upgrade to WebSocket when the network allows it. This
+    // connects through any reverse proxy; one that blocks WebSocket upgrades only costs a
+    // little efficiency instead of breaking live updates.
+    transports: ['polling', 'websocket'],
   });
   changed();
   return socket;
