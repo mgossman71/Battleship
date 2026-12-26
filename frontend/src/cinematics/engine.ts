@@ -254,7 +254,7 @@ export class CinematicEngine {
 }
 
 /** Float a ship on the swell: heave from the surface, pitch and roll from bow/stern heights. */
-export function floatShip(s: ShipModel, ocean: Ocean, t: number, damp = 0.7) {
+export function floatShip(s: ShipModel, ocean: Ocean, t: number, damp = 1) {
   const r = s.root;
   const L = s.spec.length;
   const heading = r.rotation.y;
@@ -266,7 +266,8 @@ export function floatShip(s: ShipModel, ocean: Ocean, t: number, damp = 0.7) {
   const port = ocean.heightAt(cx - fz * w, cz + fx * w, t);
   const stbd = ocean.heightAt(cx + fz * w, cz - fx * w, t);
   const lim = (v: number, m: number) => Math.max(-m, Math.min(m, v));
-  s.body.position.y = ((bow + stern) / 2) * damp;
+  const mid = ocean.heightAt(cx, cz, t);
+  s.body.position.y = ((bow + stern + mid * 2) / 4) * damp;
   s.body.rotation.z = lim(Math.atan2(bow - stern, L * 0.9) * damp, 0.05);
   s.body.rotation.x = lim(Math.atan2(port - stbd, w * 2) * damp * 0.6, 0.06);
 }

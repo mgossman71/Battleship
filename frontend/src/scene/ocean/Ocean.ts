@@ -28,7 +28,8 @@ export interface SeaState {
 export function seaState(variant = Math.random()): SeaState {
   // A few dusk moods: hazy gold, stormy amber, clear late afternoon.
   const v = variant;
-  const rough = 0.32 + v * 0.3;
+  // Kept moderate: at game scale (one unit is about 11 m) a big swell would bury the decks.
+  const rough = 0.17 + v * 0.16;
   return {
     waves: [
       { dir: 0.3, steep: 0.22 * rough, len: 62 },

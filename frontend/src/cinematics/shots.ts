@@ -111,7 +111,7 @@ class LiveShip {
   }
   update(t: number, dt: number) {
     if (this.speed) this.model.root.position.addScaledVector(this.forward(), this.speed * dt);
-    floatShip(this.model, this.ctx.ocean, t, this.sink > 0 ? 0.3 : 0.7);
+    floatShip(this.model, this.ctx.ocean, t, this.sink > 0 ? 0.3 : 1);
     this.model.body.rotation.x += this.list;
     this.model.body.position.y -= this.sink;
     // Fires go out when they slip under.
@@ -148,15 +148,14 @@ class LiveShip {
   }
 }
 
-/** Battleship hull with everything above the deck hidden: an anonymous target in the haze. */
+/**
+ * An unidentified target in the haze: a fully fitted-out ship of a random surface class, so
+ * the shot looks real without telling the shooter which ship was actually hit. Hull numbers
+ * are hidden.
+ */
 function anonymousHull(ctx: ShotContext, pos = V(0, 0, 0), heading = 0) {
-  const s = new LiveShip(ctx, 'battleship', pos, heading, [], false);
-  s.model.body.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!(m as any).material) return;
-    const mat = Array.isArray(m.material) ? m.material[0] : m.material;
-    if (mat !== s.model.mats.hull) m.visible = false; // fittings, rigging and hull numbers hidden
-  });
+  const s = new LiveShip(ctx, pick(['battleship', 'cruiser', 'destroyer', 'carrier'] as ShipType[]), pos, heading, [], false);
+  s.model.body.traverse((o) => { if (o.userData.decal) o.visible = false; });
   return s;
 }
 
