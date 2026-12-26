@@ -22,21 +22,20 @@ A self-hosted, internet-multiplayer naval battle game with a 1943 Pacific theme.
 ## Features
 
 - **Battle cinematics, rendered live in three.js.** There are no video files. Each clip has an animated Gerstner-wave ocean with a golden-hour sky, procedurally built WWII-style warships, and GPU particle fire, smoke and spray, finished with bloom, vignette and film grain.
-- **Ships built in code, in period detail:**
-  - lofted hulls with a flared bow, raked stem, sheer and knuckle;
-  - WWII camouflage (Measure 21, 22 and 32 dazzle), steel plating seams, rust streaks, red anti-fouling bottoms and hull numbers;
-  - turrets with rangefinders, enclosed 5-inch mounts, 40 mm and 20 mm guns in tubs;
-  - tripod masts with lattice radar, directors and searchlights;
-  - boats in davits, railings, portholes and rigging;
-  - the carrier's hangar galleries and parked air group.
-
-  Ships throw bow spray and leave foam wakes. Each ship draws in about 20 calls.
   - **Miss:** a distant muzzle flash, a shell-cam ride down the arc, then a towering splash column with ripple rings.
   - **Hit:** the shell strikes a hull section, followed by sparks, a fireball and a fire that keeps burning on the ship. The shooter sees an **unidentified hull in the haze**, so a hit never gives away which ship it was. That's revealed only when it sinks.
   - **Sink:** the ship is revealed. A magazine explosion, ammunition cooking off and the ship listing are followed by the hull snapping in two (a submarine slides under stern-first), then steam, bubbles, an oil slick and wreckage.
   - **The defender's view:** when you are hit, you watch *your own ship* take it, with damage from earlier hits still burning.
   - **Other clips:** salvo and bombardment montages, a recon-plane flyover, sonar pings, a victory line-ahead with an air flyover, and a defeat sinking.
   - **Settings:** clips can be set to **Full / Short / Off**; click to skip one, or press Esc to skip all. Camera rigs and weather vary from clip to clip. To preview every clip without playing a battle, open `/lab`.
+- **Ships built in code, in period detail.** These are generic WWII-style designs, not named real vessels.
+  - **Hulls:** lofted with a flared bow, raked stem, sheer and knuckle.
+  - **Paint:** WWII camouflage (Measure 21, 22 and 32 dazzle), steel plate seams, rust streaks, a red anti-fouling bottom and hull numbers.
+  - **Armament:** turrets with rangefinders, enclosed 5-inch mounts, and 40 mm and 20 mm guns in tubs.
+  - **Masts and fittings:** tripod masts with lattice radar, gun directors and searchlights; boats in davits, railings, portholes and rigging.
+  - **Per class:** the carrier's hangar galleries and parked air group with folded wings; the destroyer's torpedo mounts and depth charges; the submarine's sail, periscopes and deck gun.
+  - **Movement:** ships push foam along the hull and, when under way, leave V-shaped bow waves and wakes and throw spray.
+  - **Performance:** each ship draws in about 20 calls (lighter models are used for the war-room miniatures).
 - **3D plotting room.**
   - Your waters are a paper nautical chart with painted fleet miniatures. Hit pins carry small burning fires and scorch marks.
   - The enemy's waters are a green phosphor radar repeater, drawn in a shader with a sweeping beam and afterglow.
@@ -85,6 +84,15 @@ Open **http://localhost:8080** (or `http://<server-ip>:8080`). The first visit s
 
 - `JWT_SECRET` can be left empty. The server then generates a strong secret on first boot and keeps it in the data volume, so sessions survive restarts.
 - Data (SQLite plus that secret) lives in the named volume `irontide-data`.
+
+### Updating
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Battles in progress, accounts and stats are kept in the data volume across updates. Players who have the game open just reload the page.
 
 ### Behind your reverse proxy
 
@@ -151,7 +159,8 @@ Battles that are never deployed within a day, or untouched for a week, are close
 backend/src/game/      rules, match state machine, AI admirals, Elo, achievements (pure, unit-tested)
 backend/src/services/  match lifecycle, persistence, shot clocks, stats
 backend/src/realtime/  sockets: presence, challenges, battle events, chat
-frontend/src/scene/    ocean shader, procedural ships, GPU particles + effects, 3D war room
+frontend/src/scene/    ocean shader (waves, wakes), GPU particles + effects, 3D war room
+frontend/src/scene/ships/  procedural ships: hull loft, paint shaders, fittings library, one file per class
 frontend/src/cinematics/  clip selection (incl. the hidden-information rules), engine, scripted shots, overlay
 ```
 
@@ -162,3 +171,5 @@ cd backend && npm install && npm run dev       # API on :8787
 cd frontend && npm install && npm run dev      # app on :5173 (proxies /api and /socket.io)
 cd backend && npm test                         # rules, AI strength, hidden-information and full end-to-end socket tests
 ```
+
+Open `/lab` while signed in to play any cinematic on demand: each ship class hit or sunk, salvos, recon, sonar, victory and defeat. It's useful after changing ships or effects.
