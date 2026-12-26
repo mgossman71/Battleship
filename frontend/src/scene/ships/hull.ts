@@ -24,6 +24,8 @@ export interface HullParams {
   sheerStern?: number;
   knuckle?: boolean;
   rake?: number; // stem rake (forward lean of the stem with height)
+  bulb?: number; // bulbous forefoot size as a fraction of the beam (Iowa)
+  clipper?: boolean; // curved "clipper" stem that sweeps forward toward the deck (Essex long-hull)
 }
 
 const smooth = (a: number, b: number, x: number) => {
@@ -36,7 +38,7 @@ export class Hull {
   constructor(params: HullParams) {
     this.p = {
       bowStart: 0.7, stern: 'transom', transom: 0.72, flare: 0.35, bilge: 5, tumble: 0.04,
-      sheerBow: 0.35, sheerStern: 0.08, knuckle: false, rake: 0.35, ...params,
+      sheerBow: 0.35, sheerStern: 0.08, knuckle: false, rake: 0.35, bulb: 0, clipper: false, ...params,
     };
   }
 
@@ -69,7 +71,9 @@ export class Hull {
     // Forefoot cut away toward the stem; the run rises toward the stern.
     const fwd = smooth(L * 0.86, L, x);
     const aft = smooth(L * 0.16, 0, x) * (stern === 'cruiser' ? 0.95 : 0.7);
-    return -draft * (1 - fwd * 0.92) * (1 - aft);
+    // A bulbous bow keeps the forefoot deep right up to the stem.
+    const cut = this.p.bulb > 0 ? 0.45 : 0.92;
+    return -draft * (1 - fwd * cut) * (1 - aft);
   }
 
   /** Half-width of the section at height y (ship space). */
@@ -89,14 +93,23 @@ export class Hull {
       s *= 1 - flare * bw * (1 - t);
     }
     s *= 1 - tumble * smooth(0.85, 1, t) * (1 - bw);
-    return this.deckHalfBeam(x) * s;
+    let w = this.deckHalfBeam(x) * s;
+    if (this.p.bulb > 0) {
+      // Bulb: a rounded swelling low on the forefoot, just abaft the stem.
+      const L = this.p.L;
+      const g = smooth(L * 0.88, L * 0.95, x) * (1 - smooth(L * 0.975, L * 0.998, x));
+      const h = Math.exp(-Math.pow((t - 0.25) / 0.17, 2));
+      w = Math.max(w, this.p.B * 0.5 * this.p.bulb * g * h * Math.sqrt(Math.max(0, t * 1.1)));
+    }
+    return w;
   }
 
   /** Stem rake: sections near the bow lean forward with height. */
   private rakeShift(x: number, y: number): number {
     const keel = this.keelY(x), deck = this.deckY(x);
     const t = Math.max(0, (y - keel) / (deck - keel));
-    return this.p.rake * Math.pow(this.bowness(x), 3) * t * this.p.freeboard;
+    const prof = this.p.clipper ? t * t * 1.7 : t;
+    return this.p.rake * Math.pow(this.bowness(x), 3) * prof * this.p.freeboard;
   }
 
   /** Build the hull between x0 and x1, closed at both ends. */

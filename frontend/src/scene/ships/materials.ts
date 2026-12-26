@@ -2,8 +2,10 @@
  * Ship paint and surface shaders. Everything is computed in ship space (relative to the ship's
  * body, via the uBodyInv uniform) so patterns stick to the hull as it rolls and breaks apart:
  *
- *  - WWII camouflage "Measures": 21 (all navy blue), 22 (navy blue hull, haze grey above) and
- *    32 (angular dazzle in light grey, ocean grey and dull black)
+ *  - the US Navy camouflage "Measures" each class actually wore in 1943-45: 21 (all navy
+ *    blue), 22 (navy blue hull, haze grey above), 9 (submarine black), and the dazzle measures
+ *    31, 32 and 33. Each ship's pattern is drawn into a small canvas texture (port and
+ *    starboard differ, as on the real ships) and projected onto its sides in ship space.
  *  - horizontal decks and roofs in deck blue, picked out by the surface normal
  *  - steel plating: strakes and plate butts as bump-mapped seams
  *  - rust streaks under the deck edge, salt and grime toward the waterline
@@ -12,9 +14,19 @@
  */
 import * as THREE from 'three';
 import { deckTexture } from '../textures';
+import type { ShipType } from '../../lib/types';
 
 export const MAX_DMG = 6;
-export type Scheme = 'm21' | 'm22' | 'm32';
+export type Scheme = 'm9' | 'm21' | 'm22' | 'm31' | 'm32' | 'm33';
+
+/** Measures each class wore in the Pacific, 1943-45 (repeats weight the common ones). */
+export const CLASS_SCHEMES: Record<ShipType, Scheme[]> = {
+  carrier: ['m21', 'm33', 'm32', 'm21'],
+  battleship: ['m21', 'm22', 'm32', 'm22'],
+  cruiser: ['m21', 'm32', 'm32', 'm22'],
+  destroyer: ['m21', 'm31', 'm22', 'm21'],
+  submarine: ['m9', 'm32', 'm9'],
+};
 
 export interface ShipMaterials {
   hull: THREE.MeshStandardMaterial;
@@ -29,6 +41,7 @@ export interface ShipMaterials {
   damage: { value: THREE.Vector4[] };
   bodyInv: { value: THREE.Matrix4 };
   scheme: Scheme;
+  camo: THREE.Texture;
 }
 
 const NOISE = /* glsl */ `
@@ -47,25 +60,131 @@ const NOISE = /* glsl */ `
   }
 `;
 
-// Period paint colours (sRGB hex, converted to linear in the shader via THREE.Color).
+// Period paint colours (sRGB hex): 5-N navy blue, 5-O ocean grey, 5-H haze grey, 5-L light
+// grey, 5-P pale grey, BK dull black, 20-B deck blue, the Measure 31 greens and anti-fouling red.
 const C = {
-  navy: new THREE.Color('#56636f'),
-  ocean: new THREE.Color('#6f7a83'),
+  navy: new THREE.Color('#4f5c69'),
+  ocean: new THREE.Color('#6d7882'),
   haze: new THREE.Color('#8f99a1'),
-  light: new THREE.Color('#b4bcc1'),
-  black: new THREE.Color('#2e3337'),
+  light: new THREE.Color('#b0b8bd'),
+  pale: new THREE.Color('#c6cbcc'),
+  black: new THREE.Color('#2b2f33'),
+  subBlack: new THREE.Color('#25282a'),
+  navyGreen: new THREE.Color('#47513f'),
+  oceanGreen: new THREE.Color('#68715c'),
+  hazeGreen: new THREE.Color('#8b927f'),
   deckBlue: new THREE.Color('#4a525c'),
   red: new THREE.Color('#6b2a22'),
 };
+const hex = (c: THREE.Color) => '#' + c.getHexString();
+
+/** Pattern frame: ship space x in [-L/2, L/2], y in [y0, y1]. */
+export interface CamoFrame { L: number; y0: number; y1: number; deckY: number }
+
+const CW = 1024, CH = 512; // texture size; top half port, bottom half starboard
+
+/**
+ * Paint one side's pattern into a half of the canvas. Dazzle is built the way the Measure
+ * designs were: big slanted panels across the length, then long wedges cutting through them.
+ */
+function paintSide(ctx: CanvasRenderingContext2D, top: number, scheme: Scheme, f: CamoFrame) {
+  const H = CH / 2;
+  const rowOf = (y: number) => top + H * (1 - (y - f.y0) / (f.y1 - f.y0));
+  const fill = (c: THREE.Color) => { ctx.fillStyle = hex(c); };
+  const plain = (c: THREE.Color) => { fill(c); ctx.fillRect(0, top, CW, H); };
+  if (scheme === 'm9') return plain(C.subBlack);
+  if (scheme === 'm21') return plain(C.navy);
+  if (scheme === 'm22') {
+    // Navy blue up to the lowest point of the main deck, haze grey above, parallel to the waterline.
+    plain(C.haze);
+    fill(C.navy);
+    const r = rowOf(f.deckY);
+    ctx.fillRect(0, r, CW, top + H - r);
+    return;
+  }
+  const pal = scheme === 'm31' ? [C.hazeGreen, C.oceanGreen, C.navyGreen, C.black]
+    : scheme === 'm33' ? [C.pale, C.light, C.ocean, C.haze]
+    : [C.light, C.ocean, C.black, C.haze];
+  const pick = (not: number) => {
+    let i = Math.floor(Math.random() * 3);
+    if (i === not) i = (i + 1 + Math.floor(Math.random() * 2)) % 3;
+    return i;
+  };
+  // Panels: boundaries slant one way or the other across the full height.
+  plain(pal[0]);
+  const yTop = top, yBot = top + H;
+  let x = -CW * 0.05;
+  let prev = 0;
+  while (x < CW * 1.05) {
+    const w = CW * (0.07 + Math.random() * 0.12);
+    const skew = (Math.random() - 0.5) * CW * 0.28;
+    const ci = pick(prev);
+    prev = ci;
+    fill(pal[ci]);
+    ctx.beginPath();
+    ctx.moveTo(x + skew, yTop);
+    ctx.lineTo(x + w + skew * (0.6 + Math.random() * 0.8), yTop);
+    ctx.lineTo(x + w - skew * 0.2, yBot);
+    ctx.lineTo(x - skew * 0.4, yBot);
+    ctx.closePath();
+    ctx.fill();
+    x += w;
+  }
+  // Long wedges low on the hull and splinter shapes higher up.
+  const hullTop = rowOf(f.deckY + 0.25), wl = rowOf(0);
+  for (let i = 0; i < 5 + Math.floor(Math.random() * 3); i++) {
+    const x0 = Math.random() * CW, len = CW * (0.12 + Math.random() * 0.2) * (Math.random() < 0.5 ? -1 : 1);
+    fill(pal[i % 2 === 0 ? 2 : Math.floor(Math.random() * 3)]);
+    ctx.beginPath();
+    if (Math.random() < 0.6) {
+      const a = hullTop + (wl - hullTop) * Math.random() * 0.4, b = wl + 4;
+      ctx.moveTo(x0, a);
+      ctx.lineTo(x0 + len, b - (b - a) * Math.random() * 0.3);
+      ctx.lineTo(x0 + len * 0.1, b);
+    } else {
+      const a = top + H * (0.1 + Math.random() * 0.5);
+      ctx.moveTo(x0, a);
+      ctx.lineTo(x0 + len * 0.6, a + H * (0.1 + Math.random() * 0.25));
+      ctx.lineTo(x0 + len, a - H * 0.05);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Measure 32/33 keep the hull's lowest band clear of light colours near the stem and stern
+  // rarely; real designs vary, so leave as drawn. Light grey upperworks above the masts' base.
+  if (scheme !== 'm31') {
+    fill(pal[3]);
+    ctx.fillRect(0, top, CW, Math.max(0, rowOf(f.deckY + f.L * 0.12) - top));
+  }
+}
+
+export function camoTexture(scheme: Scheme, f: CamoFrame): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = CW;
+  c.height = CH;
+  const ctx = c.getContext('2d')!;
+  paintSide(ctx, 0, scheme, f); // port (v 0.5 .. 1)
+  paintSide(ctx, CH / 2, scheme, f); // starboard (v 0 .. 0.5)
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = false;
+  t.minFilter = THREE.LinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.wrapS = THREE.ClampToEdgeWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
+
 const glslColor = (c: THREE.Color) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
 
 interface Opts {
   kind: 'hull' | 'paint' | 'deck' | 'dark';
-  scheme: Scheme;
   seed: number;
   deckY: number;
   damage: { value: THREE.Vector4[] };
   bodyInv: { value: THREE.Matrix4 };
+  camo: { value: THREE.Texture };
+  frame: { value: THREE.Vector3 }; // (L/2, y0, y1)
 }
 
 function shipMaterial(base: THREE.ColorRepresentation, o: Opts, rough = 0.72, metal = 0.25): THREE.MeshStandardMaterial {
@@ -75,6 +194,8 @@ function shipMaterial(base: THREE.ColorRepresentation, o: Opts, rough = 0.72, me
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uDmg = o.damage;
     shader.uniforms.uBodyInv = o.bodyInv;
+    shader.uniforms.uCamo = o.camo;
+    shader.uniforms.uCamoFrame = o.frame;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vShipPos;\nvarying vec3 vShipNrm;\nuniform mat4 uBodyInv;')
       .replace(
@@ -85,7 +206,7 @@ function shipMaterial(base: THREE.ColorRepresentation, o: Opts, rough = 0.72, me
         vShipNrm = normalize(mat3(shipM) * objectNormal);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vShipPos;\nvarying vec3 vShipNrm;\nuniform vec4 uDmg[${MAX_DMG}];\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vShipPos;\nvarying vec3 vShipNrm;\nuniform vec4 uDmg[${MAX_DMG}];\nuniform sampler2D uCamo;\nuniform vec3 uCamoFrame;\n${NOISE}`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -94,18 +215,10 @@ function shipMaterial(base: THREE.ColorRepresentation, o: Opts, rough = 0.72, me
         float grime = sh_fbm(sp.xz * 0.9 + sp.y * 0.5 + ${o.seed.toFixed(2)});
         ${painted ? `
         {
-          vec3 paintC = diffuseColor.rgb;
-          ${o.scheme === 'm21' ? `paintC = ${glslColor(C.navy)};` : ''}
-          ${o.scheme === 'm22' ? (isHull ? `paintC = ${glslColor(C.navy)};` : `paintC = ${glslColor(C.haze)};`) : ''}
-          ${o.scheme === 'm32' ? `
-          // Dazzle: a few slanted band sets combine into angular shapes.
-          float s = ${o.seed.toFixed(2)};
-          float b1 = step(0.5, fract((sp.x + sp.y * 2.4) * 0.11 + s));
-          float b2 = step(0.62, fract((sp.x * 0.7 - sp.y * 3.1) * 0.09 + s * 1.7));
-          float b3 = step(0.7, fract((sp.x * 1.3 + sp.y * 0.6) * 0.07 + s * 2.3));
-          float sel = b1 + b2 * 2.0 - b3;
-          paintC = sel < 0.5 ? ${glslColor(C.light)} : sel < 1.5 ? ${glslColor(C.ocean)} : sel < 2.5 ? ${glslColor(C.black)} : ${glslColor(C.haze)};
-          ` : ''}
+          // Camouflage measure, projected onto the ship's side (port and starboard differ).
+          float hf = clamp((sp.y - uCamoFrame.y) / (uCamoFrame.z - uCamoFrame.y), 0.004, 0.996);
+          vec2 cuv = vec2(clamp((sp.x + uCamoFrame.x) / (2.0 * uCamoFrame.x), 0.001, 0.999), (sp.z >= 0.0 ? 0.5 : 0.0) + hf * 0.5);
+          vec3 paintC = texture2D(uCamo, cuv).rgb;
           // Horizontal surfaces (roofs, decks of the superstructure) in deck blue.
           paintC = mix(paintC, ${glslColor(C.deckBlue)}, smoothstep(0.65, 0.9, up));
           diffuseColor.rgb = paintC;
@@ -153,18 +266,20 @@ function shipMaterial(base: THREE.ColorRepresentation, o: Opts, rough = 0.72, me
       );
     }
   };
-  m.customProgramCacheKey = () => `ship2-${o.kind}-${o.scheme}-${o.seed.toFixed(2)}-${o.deckY.toFixed(2)}`;
+  m.customProgramCacheKey = () => `ship3-${o.kind}-${o.seed.toFixed(2)}-${o.deckY.toFixed(2)}`;
   return m;
 }
 
-export function makeMaterials(opts: { deckY: number; scheme?: Scheme; seed?: number }): ShipMaterials {
+export function makeMaterials(opts: { deckY: number; type: ShipType; frame: CamoFrame; scheme?: Scheme; seed?: number }): ShipMaterials {
   const damage = { value: Array.from({ length: MAX_DMG }, () => new THREE.Vector4(0, 0, 0, 0)) };
   const bodyInv = { value: new THREE.Matrix4() };
-  const schemes: Scheme[] = ['m21', 'm22', 'm32', 'm22'];
-  const scheme = opts.scheme ?? schemes[Math.floor(Math.random() * schemes.length)];
+  const list = CLASS_SCHEMES[opts.type];
+  const scheme = opts.scheme ?? list[Math.floor(Math.random() * list.length)];
   // Quantise the seed so a handful of shader variants get reused.
   const seed = opts.seed ?? Math.floor(Math.random() * 4) * 0.25;
-  const common = { scheme, seed, deckY: opts.deckY, damage, bodyInv };
+  const camo = { value: camoTexture(scheme, opts.frame) };
+  const frame = { value: new THREE.Vector3(opts.frame.L / 2, opts.frame.y0, opts.frame.y1) };
+  const common = { seed, deckY: opts.deckY, damage, bodyInv, camo, frame };
   return {
     hull: shipMaterial(0x6d777e, { kind: 'hull', ...common }, 0.68, 0.3),
     paint: shipMaterial(0x7b858c, { kind: 'paint', ...common }, 0.7, 0.28),
@@ -178,9 +293,11 @@ export function makeMaterials(opts: { deckY: number; scheme?: Scheme; seed?: num
     damage,
     bodyInv,
     scheme,
+    camo: camo.value,
   };
 }
 
 export function disposeMaterials(m: ShipMaterials) {
   for (const k of ['hull', 'paint', 'deck', 'dark', 'metal', 'glass', 'canvas', 'flightTop', 'rigging'] as const) m[k].dispose();
+  m.camo.dispose();
 }

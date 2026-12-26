@@ -32,9 +32,22 @@ export class Parts {
   items: Item[] = [];
   lines: number[] = [];
   private stack: THREE.Matrix4[] = [new THREE.Matrix4()];
+  /** Where the hull snaps in two (ship x); long boxes are split here so each half keeps its own piece. */
+  breakAt: number | null = null;
   constructor(public detail: Detail) {}
 
   private get cur() { return this.stack[this.stack.length - 1]; }
+
+  /** Lengthwise pieces [width, centre x] for a box of width w at local x, split at the break. */
+  private spans(w: number, x: number, rot: V3): [number, number][] {
+    const e = this.cur.elements;
+    const axisAligned = !rot[0] && !rot[1] && !rot[2] && Math.abs(e[0] - 1) < 1e-6 && Math.abs(e[10] - 1) < 1e-6;
+    if (this.breakAt === null || !axisAligned) return [[w, x]];
+    const b = this.breakAt - e[12];
+    const a0 = x - w / 2, a1 = x + w / 2;
+    if (a0 > b - 0.05 || a1 < b + 0.05) return [[w, x]];
+    return [[b - a0, (a0 + b) / 2], [a1 - b, (b + a1) / 2]];
+  }
 
   /** Run fn with a local frame at pos, rotated by rotY (and optional rotZ). */
   at(pos: V3, rotY: number, fn: () => void, rotZ = 0) {
@@ -58,12 +71,14 @@ export class Parts {
   }
 
   box(w: number, h: number, d: number, pos: V3, mat: MatKey = 'paint', rot: V3 = [0, 0, 0]) {
-    return this.add(new THREE.BoxGeometry(w, h, d), mat, [pos[0], pos[1] + h / 2, pos[2]], rot);
+    for (const [ww, x] of this.spans(w, pos[0], rot)) this.add(new THREE.BoxGeometry(ww, h, d), mat, [x, pos[1] + h / 2, pos[2]], rot);
   }
   /** Rounded block, sitting on pos. */
   block(w: number, h: number, d: number, pos: V3, mat: MatKey = 'paint', r = 0.06) {
-    const rr = Math.min(r, w / 2.2, h / 2.2, d / 2.2);
-    return this.add(new RoundedBoxGeometry(w, h, d, 2, rr), mat, [pos[0], pos[1] + h / 2, pos[2]]);
+    for (const [ww, x] of this.spans(w, pos[0], [0, 0, 0])) {
+      const rr = Math.min(r, ww / 2.2, h / 2.2, d / 2.2);
+      this.add(new RoundedBoxGeometry(ww, h, d, 2, rr), mat, [x, pos[1] + h / 2, pos[2]]);
+    }
   }
   cyl(rt: number, rb: number, h: number, pos: V3, mat: MatKey = 'paint', rot: V3 = [0, 0, 0], seg = 12) {
     return this.add(new THREE.CylinderGeometry(rt, rb, h, seg), mat, pos, rot);
@@ -111,30 +126,58 @@ export class Parts {
 
 // ---------------------------------------------------------------------------- guns
 
-/** Main battery turret: sloped face, rangefinder ears, blast bags, tapered barrels. facing 1 = forward. */
-export function mainTurret(p: Parts, x: number, y: number, s: number, barrels: number, facing: 1 | -1, z = 0) {
+export interface TurretStyle {
+  /** Exposed barbette height (in turret units). */
+  barbette?: number;
+  /** Gunhouse height. */
+  house?: number;
+  /** Gunhouse width (beam-wise). */
+  width?: number;
+  /** Gunhouse length. */
+  length?: number;
+  /** Barrel length. */
+  barrel?: number;
+  /** Rangefinder hood ears out at the rear corners. */
+  ears?: boolean;
+}
+
+/**
+ * Main battery turret: flat sloped face plate, flat roof, overhanging rear with rangefinder
+ * hoods, blast bags and tapered barrels. facing 1 = forward.
+ */
+export function mainTurret(p: Parts, x: number, y: number, s: number, barrels: number, facing: 1 | -1, z = 0, style: TurretStyle = {}) {
+  const bh = (style.barbette ?? 0.32) * s;
+  const hh = (style.house ?? 0.5) * s;
+  const W = (style.width ?? 1.12) * s;
+  const Ln = (style.length ?? 1.44) * s;
+  const bl = (style.barrel ?? 1.85) * s;
   p.at([x, y, z], facing === 1 ? 0 : Math.PI, () => {
-    p.cyl(0.56 * s, 0.6 * s, 0.32 * s, [0, 0.16 * s, 0], 'paint', [0, 0, 0], 20);
+    p.cyl(W * 0.5, W * 0.53, bh, [0, bh / 2, 0], 'paint', [0, 0, 0], 22);
+    const f = Ln * 0.43, r = -Ln * 0.57;
     const prof = new THREE.Shape();
-    prof.moveTo(-0.78 * s, 0);
-    prof.lineTo(0.62 * s, 0);
-    prof.lineTo(0.5 * s, 0.46 * s);
-    prof.lineTo(-0.66 * s, 0.52 * s);
-    prof.lineTo(-0.82 * s, 0.3 * s);
+    prof.moveTo(r + 0.06 * s, 0);
+    prof.lineTo(f, 0);
+    prof.lineTo(f - hh * 0.34, hh * 0.92); // sloped face plate
+    prof.lineTo(f - hh * 0.5, hh);
+    prof.lineTo(r + 0.1 * s, hh * 0.97); // roof, falling slightly aft
+    prof.lineTo(r, hh * 0.62); // rear overhang
+    prof.lineTo(r + 0.02 * s, hh * 0.2);
     prof.closePath();
-    const house = new THREE.ExtrudeGeometry(prof, { depth: 1.12 * s, bevelEnabled: true, bevelSize: 0.03 * s, bevelThickness: 0.03 * s, bevelSegments: 1 });
-    p.add(house, 'paint', [0, 0.3 * s, -0.56 * s]);
-    // rangefinder ears
-    p.cyl(0.07 * s, 0.07 * s, 1.55 * s, [-0.45 * s, 0.68 * s, 0], 'dark', [Math.PI / 2, 0, 0], 8);
-    p.box(0.18 * s, 0.1 * s, 0.18 * s, [-0.45 * s, 0.6 * s, 0.75 * s], 'dark');
-    p.box(0.18 * s, 0.1 * s, 0.18 * s, [-0.45 * s, 0.6 * s, -0.75 * s], 'dark');
-    // periscope hoods
-    p.box(0.12 * s, 0.07 * s, 0.1 * s, [0.05 * s, 0.8 * s, 0.32 * s], 'paint');
-    p.box(0.12 * s, 0.07 * s, 0.1 * s, [0.05 * s, 0.8 * s, -0.32 * s], 'paint');
+    const house = new THREE.ExtrudeGeometry(prof, { depth: W, bevelEnabled: true, bevelSize: 0.025 * s, bevelThickness: 0.025 * s, bevelSegments: 1 });
+    p.add(house, 'paint', [0, bh - 0.02 * s, -W / 2]);
+    const top = bh + hh;
+    if (style.ears !== false) {
+      // Rangefinder: a tube across the rear of the roof ending in armoured hoods.
+      p.cyl(0.05 * s, 0.05 * s, W * 1.32, [r + 0.42 * s, top - 0.12 * s, 0], 'dark', [Math.PI / 2, 0, 0], 8);
+      for (const sd of [1, -1]) p.block(0.22 * s, 0.14 * s, 0.16 * s, [r + 0.42 * s, top - 0.2 * s, sd * W * 0.66], 'paint', 0.03 * s);
+    }
+    // Sight hoods on the roof
+    if (p.detail === 'full') for (const sd of [1, -1]) p.block(0.16 * s, 0.07 * s, 0.11 * s, [f - hh * 0.75, top - 0.01 * s, sd * W * 0.32], 'paint', 0.02 * s);
     for (let i = 0; i < barrels; i++) {
-      const off = barrels === 1 ? 0 : (i / (barrels - 1) - 0.5) * 0.66 * s;
-      p.cyl(0.07 * s, 0.075 * s, 0.14 * s, [0.6 * s, 0.5 * s, off], 'canvas', [0, 0, -Math.PI / 2], 8);
-      p.cyl(0.032 * s, 0.055 * s, 1.85 * s, [0.6 * s + 0.95 * s, 0.53 * s, off], 'dark', [0, 0, -Math.PI / 2 + 0.035], 8);
+      const off = barrels === 1 ? 0 : (i / (barrels - 1) - 0.5) * W * 0.6;
+      p.cyl(0.075 * s, 0.08 * s, 0.14 * s, [f - hh * 0.12, bh + hh * 0.46, off], 'canvas', [0, 0, -Math.PI / 2], 8);
+      p.cyl(0.03 * s, 0.055 * s, bl, [f - hh * 0.12 + bl / 2, bh + hh * 0.47, off], 'dark', [0, 0, -Math.PI / 2 + 0.03], 8);
+      if (p.detail === 'full') p.cyl(0.036 * s, 0.036 * s, 0.06 * s, [f - hh * 0.12 + bl - 0.03 * s, bh + hh * 0.47 + bl * 0.03, off], 'dark', [0, 0, -Math.PI / 2 + 0.03], 8);
     }
   });
 }
@@ -143,6 +186,7 @@ export function mainTurret(p: Parts, x: number, y: number, s: number, barrels: n
 export function gunMount(p: Parts, x: number, y: number, z: number, s: number, facing: number, twin = false) {
   p.at([x, y, z], facing, () => {
     const w = (twin ? 0.95 : 0.8) * s;
+    p.cyl(w * 0.5, w * 0.52, 0.06 * s, [0, 0.03 * s, 0], 'paint', [0, 0, 0], 14);
     const prof = new THREE.Shape();
     prof.moveTo(-0.5 * s, 0);
     prof.lineTo(0.42 * s, 0);
@@ -184,29 +228,83 @@ export function oerlikon(p: Parts, x: number, y: number, z: number, facing = 0) 
 
 // ---------------------------------------------------------------------------- superstructure
 
-/** Deckhouse level with a band of bridge windows. */
-export function house(p: Parts, x: number, y: number, w: number, h: number, d: number, windows = false) {
-  p.block(w, h, d, [x, y, 0], 'paint', 0.05);
-  if (windows) p.box(w * 1.01, h * 0.22, d * 1.01, [x, y + h * 0.58, 0], 'glass');
+/** Deckhouse level; bridge levels get a row of square windows (a dark band on miniatures). */
+export function house(p: Parts, x: number, y: number, w: number, h: number, d: number, windows = false, z = 0) {
+  p.block(w, h, d, [x, y, z], 'paint', 0.04);
+  if (!windows) return;
+  if (p.detail !== 'full') {
+    p.box(w * 1.01, h * 0.22, d * 1.01, [x, y + h * 0.58, z], 'glass');
+    return;
+  }
+  const wy = y + h * 0.5, ws = Math.min(0.07, h * 0.28);
+  for (let zz = -d / 2 + 0.07; zz <= d / 2 - 0.05; zz += 0.11) p.box(0.01, ws, ws * 0.9, [x + w / 2 + 0.003, wy, z + zz], 'glass');
+  for (const sd of [1, -1]) for (let xx = -w / 2 + 0.08; xx <= w / 2 - 0.06; xx += 0.14) p.box(ws * 0.9, ws, 0.01, [x + xx, wy, z + sd * (d / 2 + 0.003)], 'glass');
+}
+
+/** Open platform or bridge wing: a deck plate with a splinter-shield rim around it. */
+export function platform(p: Parts, x: number, y: number, w: number, d: number, z = 0, rim = 0.09) {
+  p.box(w, 0.03, d, [x, y, z], 'paint');
+  if (rim <= 0) return;
+  const t = 0.014;
+  p.box(w, rim, t, [x, y + 0.03, z + d / 2 - t / 2], 'paint');
+  p.box(w, rim, t, [x, y + 0.03, z - d / 2 + t / 2], 'paint');
+  p.box(t, rim, d, [x + w / 2 - t / 2, y + 0.03, z], 'paint');
+  p.box(t, rim, d, [x - w / 2 + t / 2, y + 0.03, z], 'paint');
+}
+
+/** Round platform with a rim (gun tubs, director platforms). */
+export function roundPlatform(p: Parts, x: number, y: number, r: number, z = 0, rim = 0.09) {
+  p.cyl(r, r, 0.03, [x, y + 0.015, z], 'paint', [0, 0, 0], 18);
+  if (rim > 0) p.add(new THREE.CylinderGeometry(r, r, rim, 18, 1, true), 'paint', [x, y + 0.03 + rim / 2, z]);
+}
+
+export interface FunnelStyle {
+  /** Plan shape: fore-aft and athwartships stretch of the round section. */
+  sx?: number;
+  sz?: number;
+  /** Cap slope: positive drops the top toward the stern. */
+  slope?: number;
+  /** Steam pipes up the after face. */
+  pipes?: boolean;
+  /** Top taper (top radius / bottom radius). */
+  taper?: number;
+}
+
+/** Shear a geometry built in a funnel's local frame (y = 0 .. h) so its top slopes. */
+function slant(g: THREE.BufferGeometry, h: number, slope: number) {
+  if (!slope) return g;
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + slope * pos.getX(i) * Math.max(0, pos.getY(i) / h));
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Funnel with cap band, grille and steam pipes. Returns the smoke point. */
-export function funnel(p: Parts, x: number, y: number, h: number, r: number, rake = 0.1, z = 0): THREE.Vector3 {
-  const g = new THREE.CylinderGeometry(r * 0.95, r, h, 24);
-  g.scale(1.4, 1, 0.82);
-  p.add(g, 'paint', [x, y + h / 2, z], [0, 0, rake]);
-  const top: V3 = [x - Math.sin(rake) * h, y + h * Math.cos(rake), z];
-  const cap = new THREE.CylinderGeometry(r * 0.98, r * 0.98, h * 0.1, 24);
-  cap.scale(1.4, 1, 0.82);
-  p.add(cap, 'dark', [top[0] + Math.sin(rake) * h * 0.05, top[1] - h * 0.05, z], [0, 0, rake]);
-  const grille = new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.02, 24);
-  grille.scale(1.4, 1, 0.82);
-  p.add(grille, 'metal', [top[0], top[1] - 0.02, z], [0, 0, rake]);
-  if (p.detail === 'full') {
-    p.strut([x - r * 1.2, y, z + r * 0.4], [top[0] - r * 1.1, top[1] + 0.08, z + r * 0.4], 0.025, 'paint');
-    p.strut([x - r * 1.2, y, z - r * 0.4], [top[0] - r * 1.1, top[1] + 0.08, z - r * 0.4], 0.025, 'paint');
-  }
-  return new THREE.Vector3(top[0], top[1] + 0.1, z);
+export function funnel(p: Parts, x: number, y: number, h: number, r: number, rake = 0.1, z = 0, style: FunnelStyle = {}): THREE.Vector3 {
+  const sx = style.sx ?? 1.4, sz = style.sz ?? 0.82, slope = style.slope ?? 0, tp = style.taper ?? 0.95;
+  p.at([x, y, z], 0, () => {
+    const body = new THREE.CylinderGeometry(r * tp, r, h, 24);
+    body.translate(0, h / 2, 0);
+    body.scale(sx, 1, sz);
+    p.add(slant(body, h, slope), 'paint', [0, 0, 0], [0, 0, rake]);
+    const cap = new THREE.CylinderGeometry(r * tp * 1.03, r * tp * 1.03, h * 0.1, 24, 1, true);
+    cap.translate(0, h * 0.955, 0);
+    cap.scale(sx, 1, sz);
+    p.add(slant(cap, h, slope), 'dark', [0, 0, 0], [0, 0, rake]);
+    const grille = new THREE.CylinderGeometry(r * tp * 0.98, r * tp * 0.98, 0.02, 24);
+    grille.translate(0, h * 0.97, 0);
+    grille.scale(sx, 1, sz);
+    p.add(slant(grille, h, slope), 'metal', [0, 0, 0], [0, 0, rake]);
+    if (p.detail === 'full' && style.pipes !== false) {
+      for (const sd of [1, -1]) {
+        const g = new THREE.CylinderGeometry(0.022, 0.022, h * 1.06, 5);
+        g.translate(-r * sx * 0.98, h * 0.53, sd * r * sz * 0.45);
+        p.add(g, 'paint', [0, 0, 0], [0, 0, rake]);
+      }
+    }
+  });
+  const top = h * 0.97;
+  return new THREE.Vector3(x - Math.sin(rake) * top, y + Math.cos(rake) * top + 0.1, z);
 }
 
 /** Lattice "bedspring" air-search antenna. */
@@ -333,6 +431,138 @@ export function portholes(p: Parts, hull: Hull, x0: number, x1: number, below = 
       p.cyl(0.03, 0.03, 0.012, [x, y, side * (z + 0.004)], 'glass', [Math.PI / 2, 0, 0], 8);
     }
   }
+}
+
+/**
+ * Mk 37 gun director (5-inch battery): an angular armoured housing on a barbette with a
+ * rangefinder across it and, on top, the Mk 12 radar dish and Mk 22 "orange peel".
+ */
+export function mk37(p: Parts, x: number, y: number, z = 0, s = 1, facing = 0) {
+  p.at([x, y, z], facing, () => {
+    p.cyl(0.19 * s, 0.22 * s, 0.16 * s, [0, 0.08 * s, 0], 'paint', [0, 0, 0], 12);
+    const plan = new THREE.Shape();
+    plan.moveTo(0.34 * s, -0.13 * s);
+    plan.lineTo(0.34 * s, 0.13 * s);
+    plan.lineTo(0.08 * s, 0.27 * s);
+    plan.lineTo(-0.3 * s, 0.27 * s);
+    plan.lineTo(-0.34 * s, 0.2 * s);
+    plan.lineTo(-0.34 * s, -0.2 * s);
+    plan.lineTo(-0.3 * s, -0.27 * s);
+    plan.lineTo(0.08 * s, -0.27 * s);
+    plan.closePath();
+    const g = new THREE.ExtrudeGeometry(plan, { depth: 0.24 * s, bevelEnabled: true, bevelSize: 0.015 * s, bevelThickness: 0.02 * s, bevelSegments: 1 });
+    g.rotateX(-Math.PI / 2);
+    p.add(g, 'paint', [0, 0.16 * s, 0]);
+    p.cyl(0.04 * s, 0.04 * s, 0.9 * s, [-0.05 * s, 0.3 * s, 0], 'dark', [Math.PI / 2, 0, 0], 8);
+    for (const sd of [1, -1]) p.box(0.1 * s, 0.09 * s, 0.06 * s, [-0.05 * s, 0.25 * s, sd * 0.45 * s], 'paint');
+    // Mk 12 (rectangular dish) and Mk 22 (narrow "orange peel") on a frame above.
+    p.box(0.04 * s, 0.1 * s, 0.04 * s, [0.02 * s, 0.42 * s, 0], 'dark');
+    p.box(0.05 * s, 0.2 * s, 0.4 * s, [0.06 * s, 0.5 * s, -0.04 * s], 'dark');
+    if (p.detail === 'full') p.box(0.04 * s, 0.26 * s, 0.09 * s, [0.06 * s, 0.48 * s, 0.24 * s], 'dark');
+  });
+}
+
+/** Mk 38 main battery director (battleship): larger, with a long rangefinder and Mk 8 radar. */
+export function mk38(p: Parts, x: number, y: number, z = 0, s = 1, facing = 0) {
+  p.at([x, y, z], facing, () => {
+    p.cyl(0.26 * s, 0.3 * s, 0.2 * s, [0, 0.1 * s, 0], 'paint', [0, 0, 0], 14);
+    p.block(0.75 * s, 0.32 * s, 0.6 * s, [0, 0.2 * s, 0], 'paint', 0.06 * s);
+    p.cyl(0.05 * s, 0.05 * s, 1.35 * s, [-0.1 * s, 0.38 * s, 0], 'dark', [Math.PI / 2, 0, 0], 8);
+    for (const sd of [1, -1]) p.block(0.18 * s, 0.13 * s, 0.1 * s, [-0.1 * s, 0.32 * s, sd * 0.66 * s], 'paint', 0.03 * s);
+    // Mk 8: a wide, shallow array on top
+    p.box(0.04 * s, 0.08 * s, 0.04 * s, [0, 0.52 * s, 0], 'dark');
+    p.box(0.08 * s, 0.16 * s, 0.74 * s, [0.04 * s, 0.6 * s, 0], 'dark');
+  });
+}
+
+/** SK air-search radar: a big square "bedspring" on a pedestal. */
+export function skRadar(p: Parts, pos: V3, s = 0.6) {
+  p.strut([pos[0] - 0.08, pos[1] - s * 0.15, pos[2]], [pos[0] - 0.02, pos[1] + s * 0.4, pos[2]], 0.02, 'dark');
+  bedspring(p, pos, s, s);
+}
+
+/** SC / SC-2 air-search radar: a wide, shallow bedspring. */
+export function scRadar(p: Parts, pos: V3, s = 0.5) {
+  bedspring(p, pos, s, s * 0.45);
+}
+
+/** Pedestal crane with a jib, for boats and floatplanes. */
+export function crane(p: Parts, x: number, y: number, z: number, h: number, reach: number, heading = 0) {
+  p.at([x, y, z], heading, () => {
+    p.cyl(0.07, 0.09, h, [0, h / 2, 0], 'paint', [0, 0, 0], 8);
+    p.block(0.2, 0.16, 0.16, [0, h - 0.04, 0], 'paint', 0.03);
+    const tip: V3 = [reach, h + reach * 0.5, 0];
+    p.strut([0.05, h * 0.55, 0.04], tip, 0.025, 'paint');
+    p.strut([0.05, h * 0.55, -0.04], tip, 0.025, 'paint');
+    if (p.detail === 'full') {
+      p.strut([0, h + 0.1, 0], tip, 0.008, 'dark', 3);
+      p.strut(tip, [reach, h * 0.6, 0], 0.006, 'dark', 3);
+      p.box(0.05, 0.06, 0.05, [reach, h * 0.6 - 0.06, 0], 'dark');
+    }
+  });
+}
+
+/** Mk 6 powder catapult: a turntable and a long trussed track. */
+export function catapult(p: Parts, x: number, y: number, z: number, heading: number, len = 1.9) {
+  p.at([x, y, z], heading, () => {
+    p.cyl(0.2, 0.22, 0.08, [0, 0.04, 0], 'paint', [0, 0, 0], 14);
+    p.box(len, 0.08, 0.13, [len * 0.18, 0.1, 0], 'dark');
+    if (p.detail === 'full') {
+      const n = 8;
+      for (let i = 0; i < n; i++) {
+        const a = -len * 0.32 + (len * i) / n, b = a + len / n;
+        for (const sd of [1, -1]) p.strut([a, 0.1, sd * 0.07], [b, 0.18, sd * 0.07], 0.007, 'dark', 3);
+      }
+    }
+  });
+}
+
+/** Scout floatplane: monoplane with a big centre float and wingtip floats. */
+export function floatplane(p: Parts, pos: V3, heading: number, s = 0.8) {
+  aircraft(p, pos, heading, s);
+  p.at(pos, heading, () => {
+    const f = new THREE.CapsuleGeometry(0.07 * s, 0.75 * s, 3, 8);
+    f.rotateZ(Math.PI / 2);
+    p.add(f, 'plane', [0.05 * s, -0.27 * s, 0]);
+    p.strut([0.2 * s, -0.2 * s, 0], [0.2 * s, -0.04 * s, 0], 0.012 * s, 'plane', 4);
+    p.strut([-0.1 * s, -0.2 * s, 0], [-0.05 * s, -0.04 * s, 0], 0.012 * s, 'plane', 4);
+    for (const sd of [1, -1]) {
+      const t = new THREE.CapsuleGeometry(0.025 * s, 0.16 * s, 2, 6);
+      t.rotateZ(Math.PI / 2);
+      p.add(t, 'plane', [0.08 * s, -0.12 * s, sd * 0.58 * s]);
+    }
+  });
+}
+
+/** K-gun depth-charge thrower on the deck edge, angled outboard. side +1 = port. */
+export function kGun(p: Parts, x: number, y: number, z: number, side: 1 | -1) {
+  p.box(0.08, 0.04, 0.08, [x, y, z], 'dark');
+  p.cyl(0.03, 0.03, 0.14, [x, y + 0.1, z + side * 0.03], 'dark', [side * 0.6, 0, 0], 6);
+  if (p.detail === 'full') p.cyl(0.05, 0.05, 0.09, [x, y + 0.17, z + side * 0.08], 'dark', [Math.PI / 2, 0, 0], 8);
+}
+
+/** Propeller on its shaft: hub, blades, and the shaft running forward. */
+export function screw(p: Parts, pos: V3, r: number, blades = 4, shaftLen = 1.2) {
+  if (p.detail !== 'full') return;
+  p.at(pos, 0, () => {
+    p.cyl(r * 0.2, r * 0.26, r * 0.5, [0, 0, 0], 'metal', [0, 0, Math.PI / 2], 8);
+    for (let i = 0; i < blades; i++) {
+      const a = (i / blades) * Math.PI * 2;
+      p.add(new THREE.BoxGeometry(r * 0.12, r, r * 0.42), 'metal', [0, Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55], [a, 0.5, 0]);
+    }
+    p.cyl(r * 0.1, r * 0.1, shaftLen, [shaftLen / 2, 0, 0], 'metal', [0, 0, Math.PI / 2], 6);
+  });
+}
+
+/** Rudder hanging below the stern (top edge at y). */
+export function rudder(p: Parts, x: number, y: number, z: number, h: number, len: number) {
+  p.box(len, h, 0.035, [x, y - h, z], 'hull');
+}
+
+/** Carley floats (life rafts) slung on a vertical face. side +1 = port. */
+export function rafts(p: Parts, x: number, y: number, z: number, side: 1 | -1, n = 2) {
+  if (p.detail !== 'full') return;
+  for (let i = 0; i < n; i++) p.block(0.3, 0.14, 0.04, [x + (i - (n - 1) / 2) * 0.34, y, z + side * 0.02], 'canvas', 0.02);
 }
 
 // ---------------------------------------------------------------------------- aircraft

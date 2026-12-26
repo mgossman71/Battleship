@@ -5,35 +5,43 @@ A self-hosted, internet-multiplayer naval battle game with a 1943 Pacific theme.
 - a hull struck, catching fire and pouring smoke
 - a ship breaking in two and slipping under, leaving an oil slick and floating wreckage
 
-![A battleship burning after a direct hit, at sunset](docs/screenshots/cine-battleship.jpg)
+![An Iowa-class battleship struck at sunset, fire breaking out forward](docs/screenshots/cine-battleship.jpg)
 
 | The 3D plotting room | The wardroom (lobby) |
 | --- | --- |
 | ![Teak chart table under green lamps: your fleet as miniatures on a paper chart, the enemy on a radar scope](docs/screenshots/war-room.jpg) | ![Lobby over a live 3D ocean at dusk](docs/screenshots/lobby.jpg) |
 | **Dazzle camouflage** | **Bow waves and wakes** |
-| ![A battleship in Measure 32 dazzle camouflage](docs/screenshots/cine-dazzle.jpg) | ![Surviving ships steaming line-ahead, leaving foam wakes](docs/screenshots/cine-wakes.jpg) |
+| ![An Iowa-class battleship in Measure 32 dazzle camouflage, steaming astern of a Baltimore-class cruiser](docs/screenshots/cine-dazzle.jpg) | ![A Baltimore-class cruiser and an Iowa-class battleship steaming line-ahead, leaving foam wakes](docs/screenshots/cine-wakes.jpg) |
 | **Sinking** | **"We're hit!" (the defender's view)** |
-| ![Secondary explosions rip through a sinking battleship](docs/screenshots/cine-sinking.jpg) | ![Your own carrier struck amidships](docs/screenshots/cine-defender-hit.jpg) |
+| ![A sinking battleship wreathed in smoke and steam](docs/screenshots/cine-sinking.jpg) | ![Your own Essex-class carrier burning forward after a hit](docs/screenshots/cine-defender-hit.jpg) |
 | **Salvo montage** | **Guest invite: no account needed** |
 | ![Several shells land at once: splashes and a hit](docs/screenshots/cine-salvo.jpg) | ![Join screen for a guest invite link](docs/screenshots/guest-join.jpg) |
 | **A submarine on the surface, moments before the end** | **After the battle: result, fleet status and battle log** |
-| ![A fleet submarine backlit by the setting sun](docs/screenshots/cine-submarine.jpg) | ![Result card with shots, hits, accuracy, rematch and replay](docs/screenshots/result.jpg) |
+| ![A Gato-class submarine backlit by the setting sun](docs/screenshots/cine-submarine.jpg) | ![Result card with shots, hits, accuracy, rematch and replay](docs/screenshots/result.jpg) |
 
 ## Features
 
-- **Battle cinematics, rendered live in three.js.** There are no video files. Each clip has an animated Gerstner-wave ocean with a golden-hour sky, procedurally built WWII-style warships, and GPU particle fire, smoke and spray, finished with bloom, vignette and film grain.
+- **Battle cinematics, rendered live in three.js.** There are no video files. Each clip has an animated Gerstner-wave ocean with a golden-hour sky, procedurally built models of real WWII US Navy warship classes, and GPU particle fire, smoke and spray, finished with bloom, vignette and film grain.
   - **Miss:** a distant muzzle flash, a shell-cam ride down the arc, then a towering splash column with ripple rings.
   - **Hit:** the shell strikes a hull section, followed by sparks, a fireball and a fire that keeps burning on the ship. The shooter sees an **unidentified hull in the haze**, so a hit never gives away which ship it was. That's revealed only when it sinks.
   - **Sink:** the ship is revealed. A magazine explosion, ammunition cooking off and the ship listing are followed by the hull snapping in two (a submarine slides under stern-first), then steam, bubbles, an oil slick and wreckage.
   - **The defender's view:** when you are hit, you watch *your own ship* take it, with damage from earlier hits still burning.
   - **Other clips:** salvo and bombardment montages, a recon-plane flyover, sonar pings, a victory line-ahead with an air flyover, and a defeat sinking.
   - **Settings:** clips can be set to **Full / Short / Off**; click to skip one, or press Esc to skip all. Camera rigs and weather vary from clip to clip. To preview every clip without playing a battle, open `/lab`.
-- **Ships built in code, in period detail.** These are generic WWII-style designs, not named real vessels.
-  - **Hulls:** lofted with a flared bow, raked stem, sheer and knuckle.
-  - **Paint:** WWII camouflage (Measure 21, 22 and 32 dazzle), steel plate seams, rust streaks, a red anti-fouling bottom and hull numbers.
-  - **Armament:** turrets with rangefinders, enclosed 5-inch mounts, and 40 mm and 20 mm guns in tubs.
-  - **Masts and fittings:** tripod masts with lattice radar, gun directors and searchlights; boats in davits, railings, portholes and rigging.
-  - **Per class:** the carrier's hangar galleries and parked air group with folded wings; the destroyer's torpedo mounts and depth charges; the submarine's sail, periscopes and deck gun.
+- **Ships built in code, modelled on real 1943–45 US Navy classes.** Each is drawn from public-domain Navy photographs and plans. Game lengths are fixed by the grid; beams, freeboards and the position of every fitting are scaled from the real ship.
+
+  | Game ship | Class | What makes it recognisable |
+  | --- | --- | --- |
+  | Carrier | Essex (long-hull) | clipper bow, open hangar bays, port deck-edge elevator, starboard island with trunked stack, superfiring twin 5-inch pairs, SK radar, hull number on the flight deck |
+  | Battleship | Iowa | long, high, fine bow with a bulbous forefoot, conning tower under a tall tower foremast, two stacks, three triple 16-inch turrets, ten twin 5-inch in two tiers, Kingfishers on fantail catapults |
+  | Cruiser | Baltimore | flush deck, transom stern, three triple 8-inch, rounded tower bridge, two widely spaced stacks, twin cranes and catapults aft |
+  | Destroyer | Fletcher | flush deck with a sweeping sheer, five single 5-inch, two raked stacks with sloping caps, quintuple torpedo mounts, Mk 37 director on the bridge, K-guns |
+  | Submarine | Gato (1944 refit) | cut-down fairwater with gun decks fore and aft, periscope shears with SJ and SD radar, 4-inch deck gun, limber holes, flared bow |
+
+  - **Hulls:** lofted with a flared bow, raked or clipper stem, sheer, bulbous forefoot, screws and rudders.
+  - **Paint:** the camouflage Measures each class actually wore (21, 22, 31, 32 and 33 dazzle, and Measure 9 black on submarines), with port and starboard patterns that differ, as on the real ships. Also steel plate seams, rust streaks, a red anti-fouling bottom, and real hull numbers for each class.
+  - **Armament:** turrets with sloped face plates, rangefinder hoods and blast bags; enclosed 5-inch mounts; quad and twin 40 mm in tubs; 20 mm with shields.
+  - **Masts and fittings:** Mk 37 and Mk 38 directors with their radars, SK, SC and SG radar, open bridges with splinter shields, searchlight platforms, cranes and catapults, boats in davits, life rafts, railings, portholes and rigging.
   - **Movement:** ships push foam along the hull and, when under way, leave V-shaped bow waves and wakes and throw spray.
   - **Performance:** each ship draws in about 20 calls (lighter models are used for the war-room miniatures).
 - **3D plotting room.**
@@ -71,7 +79,7 @@ A self-hosted, internet-multiplayer naval battle game with a 1943 Pacific theme.
   - **Admin → Users** adds, promotes, resets, deactivates and deletes users;
   - invite codes for enlisting when open registration is off.
 - **All sound is synthesized** with WebAudio: gunfire, shell whistle, splash, explosions, fire crackle, hull groan, bubbles, klaxon, sonar, aircraft and a bugle call. There are no audio files.
-- **Original assets.** Ships, textures (chart, flight deck, teak, steel) and sounds are all generated in code. There are no third-party models, images or audio to license. Fonts load from Google Fonts.
+- **Original assets.** Ships, textures (chart, flight deck, teak, steel) and sounds are all generated in code. There are no third-party models, images or audio to license (reference photos were used only to get the ships right; none are shipped). Fonts load from Google Fonts.
 
 ## Quick start (Docker)
 

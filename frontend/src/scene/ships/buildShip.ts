@@ -1,5 +1,6 @@
 /**
- * Procedural WWII-style warships, built from code (no model files). This module assembles a
+ * Procedural WWII US Navy warships (Essex, Iowa, Baltimore, Fletcher and Gato classes), built
+ * from code with no model files, after public-domain Navy photos and plans. This module assembles a
  * ship from a lofted hull (hull.ts), class-specific fittings (classes/*), period camouflage
  * paint (materials.ts) and merges everything into a few meshes per hull half.
  *
@@ -69,6 +70,20 @@ function numberTexture(n: string): THREE.Texture {
   return t;
 }
 
+/** Real hull numbers for each class (Essex CVs, Iowa BBs, Baltimore CAs, Fletcher DDs, Gato SSs). */
+const HULL_NUMBERS: Record<ShipType, [number, number][]> = {
+  carrier: [[9, 20], [31, 40], [45, 47]],
+  battleship: [[61, 64]],
+  cruiser: [[68, 75], [130, 136]],
+  destroyer: [[445, 451], [465, 481], [498, 502], [507, 522], [526, 541], [544, 547], [550, 597], [629, 691], [792, 804]],
+  submarine: [[212, 264], [275, 284], [361, 364]],
+};
+function hullNumber(type: ShipType): string {
+  const ranges = HULL_NUMBERS[type];
+  const [a, b] = ranges[Math.floor(Math.random() * ranges.length)];
+  return String(a + Math.floor(Math.random() * (b - a + 1)));
+}
+
 let sharedPlane: THREE.MeshStandardMaterial | null = null;
 function planeMaterial() {
   if (!sharedPlane) sharedPlane = new THREE.MeshStandardMaterial({ color: 0x3e4c5e, roughness: 0.6, metalness: 0.25 });
@@ -81,7 +96,8 @@ export function buildShip(type: ShipType, opts: { detail?: Detail; scheme?: Sche
   const L = spec.length;
   const sub = type === 'submarine';
   const hull = sub ? null : new Hull(HULLS[type as Exclude<ShipType, 'submarine'>]);
-  const mats = makeMaterials({ deckY: hull ? hull.p.freeboard : 0.4, scheme: opts.scheme });
+  const deckY = hull ? hull.p.freeboard : 0.4;
+  const mats = makeMaterials({ deckY, type, scheme: opts.scheme, frame: { L, y0: -spec.draft, y1: L * 0.22, deckY } });
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -98,7 +114,9 @@ export function buildShip(type: ShipType, opts: { detail?: Detail; scheme?: Sche
     (toFore ? fore : aft).add(o);
   };
 
+  const hullNo = hullNumber(type);
   const parts = new Parts(detail);
+  parts.breakAt = breaks ? bx : null;
   const res: ClassResult = hull ? BUILDERS[type as Exclude<ShipType, 'submarine'>](parts, hull) : buildSubmarine(parts);
 
   // Hull halves (sides + deck).
@@ -140,7 +158,7 @@ export function buildShip(type: ShipType, opts: { detail?: Detail; scheme?: Sche
 
   // Hull numbers on both bows.
   if (detail === 'full' && hull && res.numberAt) {
-    const tex = numberTexture(String(10 + Math.floor(Math.random() * 80)));
+    const tex = numberTexture(hullNo);
     const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 0.8 });
     const x = res.numberAt;
     const y = hull.deckY(x) * 0.6;
@@ -152,6 +170,17 @@ export function buildShip(type: ShipType, opts: { detail?: Detail; scheme?: Sche
       m.userData.decal = true;
       place(m, x > bx);
     }
+  }
+
+  // Carrier: the big hull number on the forward flight deck, read from astern.
+  if (detail === 'full' && res.flightDeck && res.deckNumberAt) {
+    const tex = numberTexture(hullNo);
+    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 0.85 });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.3), mat);
+    m.rotation.set(-Math.PI / 2, 0, -Math.PI / 2);
+    m.position.set(res.deckNumberAt, res.flightDeck.y + 0.004, 0);
+    m.userData.decal = true;
+    place(m, res.deckNumberAt > bx);
   }
 
   // Rigging from the mastheads to the bow and stern.
